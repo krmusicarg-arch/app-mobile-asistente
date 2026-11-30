@@ -64,6 +64,7 @@ function hasExplicitWeatherLocation(text) {
 
 const NAV_ITEMS = [
   { key: "assistant", label: "Hablar" },
+  { key: "home-weather", label: "Clima de casa" },
   { key: "agenda", label: "Mi día" },
   { key: "tasks", label: "Tareas" },
   { key: "reminders", label: "Avisos" },
@@ -124,6 +125,15 @@ function NavIcon({ name }) {
       </svg>
     );
   }
+  if (name === "home-weather") {
+    return (
+      <svg {...props}>
+        <circle cx="8" cy="8" r="3" />
+        <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5 13 13M13 3l-1.5 1.5M4.5 11.5 3 13" />
+        <path d="M8 19h10a3 3 0 0 0 .4-6A5.5 5.5 0 0 0 8 15.5" />
+      </svg>
+    );
+  }
   return (
     <svg {...props}>
       <rect x="9" y="2.5" width="6" height="11" rx="3" />
@@ -153,6 +163,10 @@ function App() {
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [musicData, setMusicData] = useState(null);
   const [weatherData, setWeatherData] = useState(null);
+  const [homeWeather, setHomeWeather] = useState(null);
+  const [homeWeatherLoading, setHomeWeatherLoading] = useState(false);
+  const [homeWeatherError, setHomeWeatherError] = useState("");
+  const [homeWeatherRefresh, setHomeWeatherRefresh] = useState(0);
   const [view, setView] = useState("assistant");
   const [menuOpen, setMenuOpen] = useState(false);
   const [taskScope, setTaskScope] = useState("open");
@@ -166,6 +180,8 @@ function App() {
   const messageRequestRef = useRef(null);
   const speechRunRef = useRef(0);
   const noticeTimerRef = useRef(null);
+  const touchStartRef = useRef(null);
+  const swipeReturnViewRef = useRef("assistant");
 
   const {
     installed,
@@ -195,6 +211,45 @@ function App() {
     else if (view === "history") void panel.loadConversations();
     else if (view === "messages") void familyMessages.load();
   }, [view, hasSession]);
+
+  useEffect(() => {
+    if (!hasSession || view !== "home-weather") return undefined;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    setHomeWeatherLoading(true);
+    setHomeWeatherError("");
+    postJson("/api/weather", {
+      question: "¿Cómo está el clima ahora?",
+      home_location: true,
+    }, token, controller.signal)
+      .then((result) => {
+        if (!result.weather) throw new Error(result.answer || "No pude obtener el clima de casa.");
+        setHomeWeather(result.weather);
+      })
+      .catch((error) => {
+        if (error.name === "AbortError") {
+          if (timedOut) setHomeWeatherError("La consulta tardó demasiado. Tocá actualizar para intentar de nuevo.");
+          return;
+        }
+        if (error.status === 401 || error.status === 403) {
+          clearSession("La sesión venció. Ingresá nuevamente el código familiar.");
+          return;
+        }
+        setHomeWeatherError(error.message || "No pude obtener el clima de casa.");
+      })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (!controller.signal.aborted || timedOut) setHomeWeatherLoading(false);
+      });
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [view, hasSession, token, homeWeatherRefresh]);
 
   useEffect(() => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -295,6 +350,7 @@ function App() {
 
   function changeView(nextView) {
     setMenuOpen(false);
+    if (nextView === "home-weather" && view !== "home-weather") swipeReturnViewRef.current = view;
     if (nextView === view) {
       if (nextView === "messages") void familyMessages.load();
       return;
@@ -302,6 +358,32 @@ function App() {
     setView(nextView);
     setSelectedConversationId("");
     panel.reset();
+  }
+
+  function handleTouchStart(event) {
+    const target = event.target;
+    if (target.closest("button, a, input, textarea, select, [role='button'], .weather-days, .weather-hours")) {
+      touchStartRef.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function handleTouchEnd(event) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.35 || menuOpen) return;
+    if (dx < 0 && view !== "home-weather") {
+      swipeReturnViewRef.current = view;
+      changeView("home-weather");
+    } else if (dx > 0 && view === "home-weather") {
+      changeView(swipeReturnViewRef.current || "assistant");
+    }
   }
 
   function changeTaskScope(nextScope) {
@@ -820,7 +902,11 @@ function App() {
   }[phase];
 
   return (
-    <main className={`app-shell home-shell phase-${phase}`}>
+    <main
+      className={`app-shell home-shell phase-${phase}`}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">R</span>
@@ -1018,6 +1104,34 @@ function App() {
         </>
       ) : (
         <section className="panel-stage">
+          {view === "home-weather" && (
+            <section className="panel home-weather-panel" aria-label="Clima de casa">
+              <div className="panel-head">
+                <div className="panel-head-copy">
+                  <p className="eyebrow">TU HOGAR</p>
+                  <h1 className="panel-title">Clima de casa</h1>
+                  <p className="panel-subtitle">Estado actual y pronóstico para Córdoba.</p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setHomeWeatherRefresh((value) => value + 1)}
+                  disabled={homeWeatherLoading}
+                  aria-label="Actualizar clima de casa"
+                  title="Actualizar"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 7v5h-5M4 17v-5h5" />
+                    <path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3" />
+                  </svg>
+                </button>
+              </div>
+              {homeWeatherLoading && !homeWeather && <p className="panel-empty">Consultando el clima de casa…</p>}
+              {homeWeatherError && <p className="panel-error" role="alert">{homeWeatherError}</p>}
+              {homeWeather && <WeatherCard weather={homeWeather} expanded />}
+              <p className="home-weather-swipe-hint">Deslizá hacia la derecha para volver a Robert.</p>
+            </section>
+          )}
           {view === "agenda" && (
             <AgendaView
               agenda={panel.agenda}

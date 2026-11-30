@@ -17,7 +17,7 @@ function temperature(value) {
   return Number.isFinite(value) ? `${Math.round(value)}°` : "—";
 }
 
-export function WeatherCard({ weather }) {
+export function WeatherCard({ weather, expanded = false }) {
   if (!weather) return null;
   if (Array.isArray(weather.locations)) {
     return <div className="weather-comparison" aria-label="Comparación del clima">
@@ -28,7 +28,7 @@ export function WeatherCard({ weather }) {
     .filter(Boolean).filter((part, index, all) => all.indexOf(part) === index).join(", ");
 
   return (
-    <section className="weather-card" aria-label="Pronóstico del tiempo">
+    <section className={`weather-card ${expanded ? "is-expanded" : ""}`} aria-label="Pronóstico del tiempo">
       {weather.needsClarification ? (
         <>
           <p className="weather-eyebrow">¿QUÉ LOCALIDAD?</p>
@@ -93,7 +93,7 @@ export function WeatherCard({ weather }) {
           {weather.usedDefaultLocation && <p className="weather-default-note">Usé la localidad predeterminada porque no se compartió la ubicación.</p>}
         </>
       )}
-      <p className="weather-attribution">Clima: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · Lugares y capitales: <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a></p>
+      <p className="weather-attribution">Clima: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>{weather.location?.name !== "Casa" && <> · Lugares y capitales: <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a></>}</p>
     </section>
   );
 }
