@@ -2048,3 +2048,11 @@ h1 {
     animation: none;
   }
 }
+
+.autoscan-panel { max-width: 760px; }
+.autoscan-select-label { display: block; margin: 18px 0 7px; color: #b9c2ba; font-size: 12px; }
+.autoscan-select { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid rgba(243,245,239,.12); border-radius: 12px; background: #1a1f1b; color: #f3f5ef; }
+.autoscan-detail { margin-top: 22px; color: #d4dbd4; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.autoscan-detail h2 { margin: 22px 0 8px; color: #f3f5ef; font-size: 15px; }
+.autoscan-report { max-height: 52vh; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 12px; }
+.autoscan-agent-list { padding-left: 20px; }

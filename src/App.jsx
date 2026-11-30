@@ -9,6 +9,7 @@ import { useReadPanel } from "./useReadPanel.js";
 import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
 import { AgendaView, TasksView, RemindersView, HistoryView } from "./InsightsViews.jsx";
+import { AutoScanView } from "./AutoScanView.jsx";
 
 const SESSION_STORAGE_KEY = "family-assistant-session";
 const MEMBER_STORAGE_KEY = "family-assistant-member";
@@ -70,6 +71,7 @@ const NAV_ITEMS = [
   { key: "reminders", label: "Avisos" },
   { key: "messages", label: "Mensajes" },
   { key: "history", label: "Historial" },
+  { key: "autoscan", label: "AutoScan AI" },
 ];
 
 function NavIcon({ name }) {
@@ -84,6 +86,9 @@ function NavIcon({ name }) {
     strokeLinejoin: "round",
     "aria-hidden": true,
   };
+  if (name === "autoscan") {
+    return <svg {...props}><path d="M3 12h4l2-6 4 12 2-6h6" /><circle cx="12" cy="12" r="10" /></svg>;
+  }
   if (name === "agenda") {
     return (
       <svg {...props}>
@@ -1132,6 +1137,7 @@ function App() {
               <p className="home-weather-swipe-hint">Deslizá hacia la derecha para volver a Robert.</p>
             </section>
           )}
+          {view === "autoscan" && <AutoScanView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
           {view === "agenda" && (
             <AgendaView
               agenda={panel.agenda}
@@ -1202,3 +1208,5 @@ function App() {
 }
 
 export default App;
+
+
