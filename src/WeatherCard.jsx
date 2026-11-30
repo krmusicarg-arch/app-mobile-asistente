@@ -17,7 +17,7 @@ function temperature(value) {
   return Number.isFinite(value) ? `${Math.round(value)}°` : "—";
 }
 
-export function WeatherCard({ weather, expanded = false }) {
+export function WeatherCard({ weather, expanded = false, stackedDays = false }) {
   if (!weather) return null;
   if (Array.isArray(weather.locations)) {
     return <div className="weather-comparison" aria-label="Comparación del clima">
@@ -65,7 +65,7 @@ export function WeatherCard({ weather, expanded = false }) {
           )}
 
           {weather.days?.length > 0 && (
-            <div className={`weather-days ${weather.days.length > 1 ? "is-week" : ""}`}>
+            <div className={`weather-days ${weather.days.length > 1 ? "is-week" : ""} ${stackedDays ? "is-stacked" : ""}`}>
               {weather.days.map((day) => (
                 <div className="weather-day" key={day.date}>
                   <span className="weather-day-name">{weather.days.length > 1 ? day.label : weather.periodLabel}</span>

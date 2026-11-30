@@ -1128,7 +1128,7 @@ function App() {
               </div>
               {homeWeatherLoading && !homeWeather && <p className="panel-empty">Consultando el clima de casa…</p>}
               {homeWeatherError && <p className="panel-error" role="alert">{homeWeatherError}</p>}
-              {homeWeather && <WeatherCard weather={homeWeather} expanded />}
+              {homeWeather && <WeatherCard weather={homeWeather} expanded stackedDays />}
               <p className="home-weather-swipe-hint">Deslizá hacia la derecha para volver a Robert.</p>
             </section>
           )}
