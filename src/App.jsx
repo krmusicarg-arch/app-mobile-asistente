@@ -10,6 +10,7 @@ import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
 import { AgendaView, TasksView, RemindersView, HistoryView } from "./InsightsViews.jsx";
 import { AutoScanView } from "./AutoScanView.jsx";
+import { ExpensesView } from "./ExpensesView.jsx";
 
 const SESSION_STORAGE_KEY = "family-assistant-session";
 const MEMBER_STORAGE_KEY = "family-assistant-member";
@@ -66,6 +67,7 @@ function hasExplicitWeatherLocation(text) {
 const NAV_ITEMS = [
   { key: "assistant", label: "Hablar" },
   { key: "home-weather", label: "Clima de casa" },
+  { key: "expenses", label: "Gastos" },
   { key: "agenda", label: "Mi día" },
   { key: "tasks", label: "Tareas" },
   { key: "reminders", label: "Avisos" },
@@ -383,8 +385,12 @@ function App() {
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.35 || menuOpen) return;
-    if (dx < 0 && view !== "home-weather") {
+    if (dx < 0 && view === "home-weather") {
+      changeView("expenses");
+    } else if (dx < 0 && view !== "home-weather" && view !== "expenses") {
       swipeReturnViewRef.current = view;
+      changeView("home-weather");
+    } else if (dx > 0 && view === "expenses") {
       changeView("home-weather");
     } else if (dx > 0 && view === "home-weather") {
       changeView(swipeReturnViewRef.current || "assistant");
@@ -1137,6 +1143,7 @@ function App() {
               <p className="home-weather-swipe-hint">Deslizá hacia la derecha para volver a Robert.</p>
             </section>
           )}
+          {view === "expenses" && <ExpensesView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
           {view === "autoscan" && <AutoScanView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
           {view === "agenda" && (
             <AgendaView
@@ -1208,5 +1215,3 @@ function App() {
 }
 
 export default App;
-
-

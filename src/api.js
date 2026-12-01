@@ -78,3 +78,10 @@ export function sendFamilyMessage(token, { content, recipientId = null, requestI
 export function markFamilyMessageRead(token, messageId) {
   return postJson("/api/family-messages", { action: "read", message_id: messageId }, token);
 }
+
+export async function expenseRequest(path, token, { method = "GET", body } = {}) {
+  const response = await fetch(apiUrl(path), { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const payload = await readPayload(response);
+  if (!response.ok) throw requestError(response, payload);
+  return payload;
+}
