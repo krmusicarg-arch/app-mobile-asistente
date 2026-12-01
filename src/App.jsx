@@ -357,7 +357,7 @@ function App() {
 
   function changeView(nextView) {
     setMenuOpen(false);
-    if (nextView === "home-weather" && view !== "home-weather") swipeReturnViewRef.current = view;
+    if (nextView === "home-weather" && view !== "home-weather" && view !== "expenses") swipeReturnViewRef.current = view;
     if (nextView === view) {
       if (nextView === "messages") void familyMessages.load();
       return;
