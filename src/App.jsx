@@ -158,6 +158,7 @@ function App() {
   );
   const [phase, setPhase] = useState("idle");
   const [answer, setAnswer] = useState("");
+  const [lastAnswer, setLastAnswer] = useState("");
   const [voicePending, setVoicePending] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [textCommand, setTextCommand] = useState("");
@@ -341,6 +342,7 @@ function App() {
     setAuthStep("passcode");
     setPhase("idle");
     setAnswer("");
+    setLastAnswer("");
     setTextCommand("");
     setLastTextCommand("");
     setLastVoiceCommand("");
@@ -505,6 +507,7 @@ function App() {
     }
 
     const chunks = splitSpeechText(text);
+    window.speechSynthesis.cancel();
     const runId = ++speechRunRef.current;
     setVoicePending(false);
     setAnswer(text);
@@ -612,6 +615,7 @@ function App() {
       }
       const text = (result.answer || result.response || "").trim();
       if (!text) throw new Error("El asistente devolvió una respuesta vacía.");
+      setLastAnswer(text);
 
       if (result.music) {
         setMusicData(result.music);
@@ -798,6 +802,11 @@ function App() {
   function playAnswer() {
     if (!answer || !voicePending) return;
     speak(answer, { triggeredByTap: true });
+  }
+
+  function repeatLastAnswer() {
+    if (!lastAnswer) return;
+    speak(lastAnswer, { triggeredByTap: true });
   }
 
   function sendTextCommand(event) {
@@ -1082,16 +1091,25 @@ function App() {
             <span>Escuché:</span> {lastVoiceCommand}
           </p>
         )}
-        {answer && (
+        {(answer || lastAnswer) && (
           <>
-            <p className="answer-text" aria-live="polite">{answer}</p>
-            {isIos && voicePending && (
+            <p className="answer-text" aria-live="polite">{answer || lastAnswer}</p>
+            {isIos && voicePending ? (
               <button className="answer-speak-btn" type="button" onClick={playAnswer}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M11 5 6 9H3v6h3l5 4V5Z" />
                   <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
                 </svg>
                 Tocar para escuchar
+              </button>
+            ) : (
+              <button className="answer-repeat-btn" type="button" onClick={repeatLastAnswer} aria-label="Repetir la última respuesta de Robert" title="Repetir respuesta">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 11a9 9 0 0 1 15.4-6.4L21 7" />
+                  <path d="M21 3v4h-4M21 13a9 9 0 0 1-15.4 6.4L3 17" />
+                  <path d="M3 21v-4h4" />
+                </svg>
+                Repetir respuesta
               </button>
             )}
           </>
