@@ -39,3 +39,9 @@ test("splits long answers into pronounceable sequential chunks", () => {
   assert.match(chunks.at(-1), /Cierre final\./);
   assert.match(chunks.join(" "), /sin dejar pedazos incompletos/);
 });
+
+test("does not pronounce the peso sign as dollars", () => {
+  const spoken = normalizeSpeechText("Debés $ 280.000,00 y $85.000.");
+  assert.equal(spoken, "Debés 280.000,00 y 85.000.");
+  assert.doesNotMatch(spoken, /\$/);
+});

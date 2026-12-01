@@ -17,6 +17,7 @@ function formatSlashDate(match) {
 
 export function normalizeSpeechText(value) {
   return String(value || "")
+    .replace(/\$\s*(?=\d)/g, "")
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, "$1")
     .replace(/https?:\/\/\S+/gi, " enlace web ")
     .replace(/\bEE\.?\s*UU\.?\b/gi, "Estados Unidos")
@@ -37,7 +38,7 @@ export function normalizeSpeechText(value) {
     .replace(/\s*\/\s*/g, " o ")
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
     .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/([,.;:!?])(?=\S)/g, "$1 ")
+    .replace(/([;:!?])(?=\S)|([,.])(?=\D\S)/g, "$1$2 ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -75,3 +76,5 @@ export function splitSpeechText(value, maxCharacters = 240) {
   if (current.trim()) chunks.push(current.trim());
   return chunks;
 }
+
+
