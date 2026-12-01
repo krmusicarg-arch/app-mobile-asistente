@@ -15,8 +15,25 @@ function formatSlashDate(match) {
   return formatIsoDate([match[0], year, month, day]);
 }
 
+function normalizeExpenseAmounts(text) {
+  if (!/\b(?:expensas?|gastos?|debo|debés|debes|adeud\w*)\b/i.test(text)) return text;
+  return text.replace(/(?:\$\s*\d{4,}(?:[.,]\d{1,2})?|\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{4,}[.,]\d{1,2})/g, (raw) => {
+    const value = raw.replace(/^\$\s*/, "");
+    const lastDot = value.lastIndexOf(".");
+    const lastComma = value.lastIndexOf(",");
+    const candidateSeparator = lastDot > lastComma ? "." : lastComma > lastDot ? "," : "";
+    const candidateDigits = candidateSeparator ? value.slice(value.lastIndexOf(candidateSeparator) + 1) : "";
+    const decimalSeparator = candidateDigits.length > 0 && candidateDigits.length <= 2 ? candidateSeparator : "";
+    const decimalDigits = decimalSeparator ? candidateDigits : "";
+    const groups = value.replace(/[.,]/g, "");
+    const amount = Number(decimalDigits ? `${groups.slice(0, -decimalDigits.length)}.${decimalDigits}` : groups);
+    if (!Number.isFinite(amount)) return raw.replace(/^\$\s*/, "");
+    if (amount >= 1000 && Number.isInteger(amount / 1000)) return `${amount / 1000} mil pesos`;
+    return `${amount.toLocaleString("es-AR")} pesos`;
+  });
+}
 export function normalizeSpeechText(value) {
-  return String(value || "")
+  return normalizeExpenseAmounts(String(value || ""))
     .replace(/\$\s*(?=\d)/g, "")
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, "$1")
     .replace(/https?:\/\/\S+/gi, " enlace web ")
@@ -76,5 +93,3 @@ export function splitSpeechText(value, maxCharacters = 240) {
   if (current.trim()) chunks.push(current.trim());
   return chunks;
 }
-
-

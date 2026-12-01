@@ -41,7 +41,14 @@ test("splits long answers into pronounceable sequential chunks", () => {
 });
 
 test("does not pronounce the peso sign as dollars", () => {
-  const spoken = normalizeSpeechText("Debés $ 280.000,00 y $85.000.");
-  assert.equal(spoken, "Debés 280.000,00 y 85.000.");
-  assert.doesNotMatch(spoken, /\$/);
+  const spoken = normalizeSpeechText("Debés $ 280.000,00 en expensas.");
+  assert.equal(spoken, "Debés 280 mil pesos en expensas.");
+  assert.doesNotMatch(spoken, /\$|dólares/);
+});
+
+test("speaks expense amounts as thousands of pesos", () => {
+  assert.equal(normalizeSpeechText("Debés 280.000,00 en expensas."), "Debés 280 mil pesos en expensas.");
+  assert.equal(normalizeSpeechText("Debés 280000.00 en expensas."), "Debés 280 mil pesos en expensas.");
+  assert.equal(normalizeSpeechText("Debés 280000.00 en expensas con vencimiento 2026-03-09."), "Debés 280 mil pesos en expensas con vencimiento 9 de marzo de 2026.");
+  assert.equal(normalizeSpeechText("El código es 280.000,00."), "El código es 280.000,00.");
 });
