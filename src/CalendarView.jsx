@@ -75,7 +75,7 @@ export function CalendarView({ token, onUnauthorized }) {
       {loading && <p className="panel-empty">Cargando eventos…</p>}
       {!loading && !error && events.length > 0 && (
         <>
-          <p className="calendar-count">{events.length} {events.length === 1 ? "evento" : "eventos"}</p>
+          <p className="calendar-count">{events.length} {events.length === 1 ? "evento" : "eventos"} en todo {label}</p>
           <ul className="calendar-event-list">
             {events.map((event, index) => (
               <li key={event.link || `${event.start}-${event.summary}-${index}`}>
@@ -92,7 +92,7 @@ export function CalendarView({ token, onUnauthorized }) {
         </>
       )}
       {!loading && !error && !events.length && <p className="panel-empty">No hay eventos agendados para {label}.</p>}
-      <p className="home-weather-swipe-hint">Deslizá hacia la derecha para volver a Gastos.</p>
+      <p className="home-weather-swipe-hint">Deslizá hacia abajo para recorrer la lista completa del mes; hacia la derecha volvés a Gastos.</p>
     </section>
   );
 }
