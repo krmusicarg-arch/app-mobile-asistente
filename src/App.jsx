@@ -4,7 +4,7 @@ import { InstallModal } from "./InstallModal.jsx";
 import { MusicActionHandler } from "./MusicActionHandler.jsx";
 import { WeatherCard } from "./WeatherCard.jsx";
 import { splitSpeechText } from "./speechText.js";
-import { postAudio, postJson } from "./api.js";
+import { getJson, postAudio, postJson } from "./api.js";
 import { useReadPanel } from "./useReadPanel.js";
 import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
@@ -22,7 +22,9 @@ const MORNING_SUGGESTIONS = [
   { label: "Pendientes de pagar", question: "¿Qué tengo pendiente de pagar?" },
   { label: "Tareas pendientes", question: "¿Cuáles son las tareas que tengo pendientes?" },
   { label: "Leer mails del día", question: "Leé los mails del día" },
+  { label: "Resumen de las cuatro", question: "Consultá el clima, los pagos, las tareas y los mails del día y dame un resumen.", summary: true },
 ];
+const ARS_FORMAT = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 2 });
 
 const FRIENDLY_ERRORS = {
   "not-allowed": "Necesito permiso para usar el micrófono.",
@@ -707,6 +709,105 @@ function App() {
     }
   }
 
+  async function submitMorningSummary() {
+    setPhase("processing");
+    setAnswer("");
+    setVoicePending(false);
+    setMusicData(null);
+    setWeatherData(null);
+    musicDataRef.current = null;
+    const controller = new AbortController();
+    const request = { controller, cancelled: false };
+    requestControllerRef.current = request;
+    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const requests = [
+      postJson("/api/weather", { question: "¿Cómo está el clima hoy en Saldán?" }, token, controller.signal),
+      getJson("/api/expenses?status=pending&limit=200", token, controller.signal),
+      getJson("/api/tasks?status=open&limit=100", token, controller.signal),
+      postJson("/api/chat", {
+        question: "Leé los mails del día",
+        ...(conversationId ? { conversation_id: conversationId } : {}),
+      }, token, controller.signal),
+    ];
+
+    try {
+      const [weatherResult, expensesResult, tasksResult, mailResult] = await Promise.allSettled(requests);
+      if (request.cancelled) return;
+      if (controller.signal.aborted) {
+        const timeoutError = new Error("Request timed out");
+        timeoutError.name = "AbortError";
+        throw timeoutError;
+      }
+      const unauthorized = [weatherResult, expensesResult, tasksResult, mailResult]
+        .find((result) => result.status === "rejected" && [401, 403].includes(result.reason?.status));
+      if (unauthorized) {
+        clearSession("La sesión venció. Ingresá nuevamente el código familiar.");
+        return;
+      }
+      if (weatherResult.status === "fulfilled" && weatherResult.value.weather) {
+        setWeatherData(weatherResult.value.weather);
+      }
+      if (mailResult.status === "fulfilled" && mailResult.value.conversation_id) {
+        setConversationId(mailResult.value.conversation_id);
+        localStorage.setItem(CONVERSATION_STORAGE_KEY, mailResult.value.conversation_id);
+      }
+
+      const sections = ["Resumen de la mañana."];
+      const failures = [];
+      if (weatherResult.status === "fulfilled") {
+        sections.push(`Clima en Saldán: ${weatherResult.value.answer || "Consulta completada."}`);
+      } else failures.push("clima");
+
+      if (expensesResult.status === "fulfilled") {
+        const expenses = expensesResult.value.expenses || [];
+        const total = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+        const details = expenses.slice(0, 5).map((expense) => `${expense.description || "Gasto"}: ${ARS_FORMAT.format(Number(expense.amount) || 0)}${expense.due_date ? ` (vence ${expense.due_date})` : ""}`);
+        if (expenses.length > details.length) details.push(`y ${expenses.length - details.length} más`);
+        sections.push(expenses.length
+          ? `Pagos pendientes: ${expenses.length} por ${ARS_FORMAT.format(total)}. ${details.join("; ")}.`
+          : "Pagos pendientes: no hay gastos pendientes registrados.");
+      } else failures.push("pagos pendientes");
+
+      if (tasksResult.status === "fulfilled") {
+        const tasks = tasksResult.value.tasks || [];
+        const details = tasks.slice(0, 5).map((task) => `${task.description || "Tarea sin título"}${task.assignedToName ? ` (${task.assignedToName})` : ""}${task.dueAt ? `, vence ${task.dueAt.slice(0, 10)}` : ""}`);
+        if (tasks.length > details.length) details.push(`y ${tasks.length - details.length} más`);
+        sections.push(tasks.length ? `Tareas pendientes: ${details.join("; ")}.` : "Tareas pendientes: no hay tareas abiertas.");
+      } else failures.push("tareas");
+
+      if (mailResult.status === "fulfilled") {
+        const mailAnswer = (mailResult.value.answer || "No hubo una respuesta de correo.").trim();
+        sections.push(`Mails del día: ${mailAnswer.slice(0, 1000)}${mailAnswer.length > 1000 ? "…" : ""}`);
+      } else failures.push("mails del día");
+
+      if (failures.length) sections.push(`No pude consultar: ${failures.join(", ")}.`);
+      const summary = sections.join("\n\n");
+      setLastAnswer(summary);
+      if (isIos) {
+        setAnswer(summary);
+        setVoicePending(true);
+        setPhase("idle");
+      } else {
+        speak(summary);
+      }
+    } catch (error) {
+      if (request.cancelled) return;
+      setPhase("idle");
+      setAnswer("");
+      setVoicePending(false);
+      if (error.status === 401 || error.status === 403) {
+        clearSession("La sesión venció. Ingresá nuevamente el código familiar.");
+      } else if (error.name === "AbortError") {
+        showNotice("La consulta tardó demasiado. Intentá de nuevo.");
+      } else {
+        showNotice(error.message || "No pude completar el resumen de la mañana.");
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (requestControllerRef.current === request) requestControllerRef.current = null;
+    }
+  }
+
   function startFallbackRecognition({ standby = false } = {}) {
     const SpeechRecognition = getSpeechRecognition();
     if (!SpeechRecognition) return null;
@@ -1065,7 +1166,9 @@ function App() {
     setLastVoiceCommand("");
     setTextCommand("");
     setMorningOptionsVisible(false);
-    void submitQuestion(question);
+    const suggestion = MORNING_SUGGESTIONS.find((item) => item.question === question);
+    if (suggestion?.summary) void submitMorningSummary();
+    else void submitQuestion(question);
   }
 
   function buttonLabel() {
