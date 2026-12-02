@@ -11,6 +11,7 @@ import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
 import { AgendaView, TasksView, RemindersView, HistoryView } from "./InsightsViews.jsx";
 import { AutoScanView } from "./AutoScanView.jsx";
 import { ExpensesView } from "./ExpensesView.jsx";
+import { CalendarView } from "./CalendarView.jsx";
 
 const SESSION_STORAGE_KEY = "family-assistant-session";
 const MEMBER_STORAGE_KEY = "family-assistant-member";
@@ -99,6 +100,7 @@ const NAV_ITEMS = [
   { key: "assistant", label: "Hablar" },
   { key: "home-weather", label: "Clima de casa" },
   { key: "expenses", label: "Gastos" },
+  { key: "calendar", label: "Calendario" },
   { key: "agenda", label: "Mi día" },
   { key: "tasks", label: "Tareas" },
   { key: "reminders", label: "Avisos" },
@@ -122,7 +124,7 @@ function NavIcon({ name }) {
   if (name === "autoscan") {
     return <svg {...props}><path d="M3 12h4l2-6 4 12 2-6h6" /><circle cx="12" cy="12" r="10" /></svg>;
   }
-  if (name === "agenda") {
+  if (name === "agenda" || name === "calendar") {
     return (
       <svg {...props}>
         <rect x="3" y="4.5" width="18" height="16" rx="3" />
@@ -436,9 +438,13 @@ function App() {
     if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.35 || menuOpen) return;
     if (dx < 0 && view === "home-weather") {
       changeView("expenses");
-    } else if (dx < 0 && view !== "home-weather" && view !== "expenses") {
+    } else if (dx < 0 && view === "expenses") {
+      changeView("calendar");
+    } else if (dx < 0 && view !== "home-weather" && view !== "expenses" && view !== "calendar") {
       swipeReturnViewRef.current = view;
       changeView("home-weather");
+    } else if (dx > 0 && view === "calendar") {
+      changeView("expenses");
     } else if (dx > 0 && view === "expenses") {
       changeView("home-weather");
     } else if (dx > 0 && view === "home-weather") {
@@ -1530,6 +1536,7 @@ function App() {
             </section>
           )}
           {view === "expenses" && <ExpensesView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
+          {view === "calendar" && <CalendarView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
           {view === "autoscan" && <AutoScanView token={token} onUnauthorized={() => clearSession("La sesión venció. Ingresá nuevamente el código familiar.")} />}
           {view === "agenda" && (
             <AgendaView
