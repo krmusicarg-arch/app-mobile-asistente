@@ -1,8 +1,14 @@
 # Asistente Familiar móvil
 
-PWA React para Android/Chrome. La app usa el reconocimiento de voz
-(`SpeechRecognition`, idioma `es-AR`) y la síntesis (`SpeechSynthesis`) del
-navegador; al backend envía únicamente el texto reconocido.
+PWA React para Android/iOS. Para entrada de voz captura audio con
+`getUserMedia()` y `MediaRecorder`; manda la grabación autenticada a
+`POST /api/transcribe` y envía automáticamente el texto devuelto a
+`POST /api/chat`. La síntesis de respuesta conserva el `SpeechSynthesis` actual,
+incluido el paso de reproducción mediante toque que requiere iOS.
+
+Si el navegador no dispone de grabación o falla la transcripción, la PWA
+mantiene `SpeechRecognition` como alternativa. La clave de Groq solo vive en
+el backend. El audio no se conserva en la aplicación.
 
 ## Desarrollo local
 
@@ -10,9 +16,10 @@ navegador; al backend envía únicamente el texto reconocido.
 2. Desde esta carpeta ejecuta `npm install` y `npm run dev`.
 3. Vite envía `/api/*` al backend local en `http://localhost:8787`. Para otro
    destino local, define `ASSISTANT_DEV_BACKEND_URL` antes de iniciar Vite.
-4. Abre en Chrome. Para instalarla en un teléfono de la red, usa la URL de
-   desarrollo accesible desde ese teléfono; el reconocimiento de voz requiere
-   un contexto seguro (HTTPS, salvo localhost).
+4. Abre la PWA en HTTPS (o `localhost` durante el desarrollo), concede permiso
+   al micrófono y prueba el botón: una pulsación inicia y otra detiene la
+   grabación. Para iPhone instalada, la primera reproducción de la respuesta
+   puede requerir tocar el control de reproducción que muestra la app.
 
 ## Compilación y despliegue
 
@@ -28,8 +35,16 @@ elige el integrante. El backend firma una sesión temporal de siete días
 vinculada a esa persona. El código nunca se guarda en el navegador; al vencer la
 sesión se vuelve a pedir.
 
-La Web Speech API depende del navegador y de sus servicios de voz; Chrome para
-Android es el objetivo inicial. El navegador puede procesar el audio mediante
-un servicio propio, por lo que esta PWA no garantiza reconocimiento offline o
-exclusivamente local. Si el navegador no ofrece reconocimiento, la app informa
-el problema y no envía una consulta vacía.
+## Compatibilidad y límites
+
+La grabación selecciona dinámicamente WebM/Opus, MP4 o Ogg según el navegador.
+Se limita cada toma a 120 segundos; el backend admite grabaciones hasta 4 MiB,
+dejando margen bajo el límite de tamaño de solicitud de Vercel.
+Safari iOS y Chrome Android requieren permiso del micrófono y un contexto
+seguro. Si Whisper falla, la PWA intenta el reconocimiento anterior cuando el
+navegador lo ofrece. La API key no forma parte del bundle `VITE_*`.
+
+Para el formato del endpoint, la autenticación, la configuración de
+`GROQ_API_KEY` y el protocolo de PCM para integrar el ESP32-S3, consulta
+`../esp32-chat/README.md`, apartado «Transcripción de voz para la PWA y
+ESP32-S3».

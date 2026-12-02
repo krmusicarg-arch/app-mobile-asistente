@@ -11,6 +11,14 @@ const ERROR_MESSAGES = {
   idempotency_conflict: "Ese envío ya se usó para otro mensaje. Volvé a intentarlo.",
   family_storage_error: "No pude cargar la información en este momento.",
   speaker_required: "Falta indicar el integrante de la familia.",
+  transcription_unavailable: "La transcripción no está configurada en el servidor.",
+  transcription_failed: "No pude transcribir el audio. Voy a intentar el reconocimiento alternativo.",
+  transcription_timeout: "La transcripción tardó demasiado.",
+  empty_transcription: "No llegué a escucharte con claridad.",
+  audio_too_large: "La grabación supera el tamaño permitido.",
+  audio_duration_exceeded: "La grabación supera los dos minutos permitidos.",
+  unsupported_audio_format: "Este navegador generó un formato de audio no compatible.",
+  invalid_audio: "El archivo de audio está incompleto o no es válido.",
 };
 
 export function apiUrl(path) {
@@ -42,6 +50,23 @@ export async function postJson(path, body, token, signal) {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
+    signal,
+  });
+  const payload = await readPayload(response);
+  if (!response.ok) throw requestError(response, payload);
+  return payload;
+}
+
+export async function postAudio(path, audio, token, durationMs, signal) {
+  const form = new FormData();
+  form.append("file", audio, audio.name || "recording.webm");
+  const response = await fetch(apiUrl(path), {
+    method: "POST",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(Number.isFinite(durationMs) ? { "X-Audio-Duration-Ms": String(Math.round(durationMs)) } : {}),
+    },
+    body: form,
     signal,
   });
   const payload = await readPayload(response);

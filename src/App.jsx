@@ -4,7 +4,7 @@ import { InstallModal } from "./InstallModal.jsx";
 import { MusicActionHandler } from "./MusicActionHandler.jsx";
 import { WeatherCard } from "./WeatherCard.jsx";
 import { splitSpeechText } from "./speechText.js";
-import { postJson } from "./api.js";
+import { postAudio, postJson } from "./api.js";
 import { useReadPanel } from "./useReadPanel.js";
 import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
@@ -184,6 +184,10 @@ function App() {
   const currentLocationRef = useRef(null);
   const geolocationDeniedRef = useRef(false);
   const recognitionRef = useRef(null);
+  const recordingRef = useRef(null);
+  const recordingSetupRef = useRef(null);
+  const recordingTimerRef = useRef(null);
+  const transcriptionControllerRef = useRef(null);
   const requestControllerRef = useRef(null);
   const messageRequestRef = useRef(null);
   const speechRunRef = useRef(0);
@@ -280,6 +284,16 @@ function App() {
 
   useEffect(() => () => {
     recognitionRef.current?.recognition.abort();
+    window.clearTimeout(recordingTimerRef.current);
+    if (recordingSetupRef.current) recordingSetupRef.current.cancelled = true;
+    const recording = recordingRef.current;
+    recordingRef.current = null;
+    if (recording) {
+      recording.cancelled = true;
+      recording.stream.getTracks().forEach((track) => track.stop());
+      if (recording.recorder.state !== "inactive") recording.recorder.stop();
+    }
+    transcriptionControllerRef.current?.abort("unmount");
     requestControllerRef.current?.controller.abort("unmount");
     window.speechSynthesis?.cancel();
   }, []);
@@ -650,21 +664,20 @@ function App() {
     }
   }
 
-  function startListening() {
+  function startFallbackRecognition({ standby = false } = {}) {
     const SpeechRecognition = getSpeechRecognition();
-    if (!SpeechRecognition) {
-      showNotice("El reconocimiento de voz no está disponible. Probá con Chrome en Android.");
-      return;
-    }
+    if (!SpeechRecognition) return null;
 
-    setNotice("");
-    setTranscript("");
-    setLastTextCommand("");
-    setLastVoiceCommand("");
-    setAnswer("");
-    setMusicData(null);
-    setWeatherData(null);
-    musicDataRef.current = null;
+    if (!standby) {
+      setNotice("");
+      setTranscript("");
+      setLastTextCommand("");
+      setLastVoiceCommand("");
+      setAnswer("");
+      setMusicData(null);
+      setWeatherData(null);
+      musicDataRef.current = null;
+    }
     const recognition = new SpeechRecognition();
     recognition.lang = "es-AR";
     recognition.continuous = true;
@@ -672,6 +685,8 @@ function App() {
     const session = {
       recognition,
       stopRequested: false,
+      fallbackMode: false,
+      standby,
       finalSegments: new Map(),
       interim: "",
       error: "",
@@ -700,20 +715,23 @@ function App() {
       if (!session.stopRequested) {
         if (session.error) {
           recognitionRef.current = null;
-          setPhase("idle");
-          showNotice(session.error);
+          if (!standby || recordingRef.current?.fallbackMode) {
+            if (!recordingRef.current) setPhase("idle");
+          }
           return;
         }
         try {
           session.recognition.start();
         } catch {
           recognitionRef.current = null;
-          setPhase("idle");
-          showNotice("Se interrumpió la escucha. Tocá para volver a intentar.");
+          if (!standby || recordingRef.current?.fallbackMode) {
+            if (!recordingRef.current) setPhase("idle");
+          }
         }
         return;
       }
       recognitionRef.current = null;
+      if (standby && !session.fallbackMode) return;
       const question = [...session.finalSegments.entries()]
         .sort(([left], [right]) => left - right)
         .map(([, text]) => text)
@@ -730,15 +748,173 @@ function App() {
     };
     try {
       recognition.start();
-      setPhase("listening");
+      if (!standby) setPhase("listening");
     } catch {
       recognitionRef.current = null;
+      if (!standby) {
+        setPhase("idle");
+        showNotice("No pude iniciar el micrófono. Revisá sus permisos.");
+      }
+    }
+    return session;
+  }
+
+  async function startListening() {
+    setNotice("");
+    setTranscript("");
+    setLastTextCommand("");
+    setLastVoiceCommand("");
+    setAnswer("");
+    setMusicData(null);
+    setWeatherData(null);
+    musicDataRef.current = null;
+    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder !== "function") {
+      if (startFallbackRecognition()) return;
+      showNotice("La grabación no está disponible en este navegador.");
+      return;
+    }
+    const setup = { cancelled: false };
+    recordingSetupRef.current = setup;
+    setPhase("processing");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (setup.cancelled || recordingSetupRef.current !== setup) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      recordingSetupRef.current = null;
+      const preferredTypes = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"];
+      const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported?.(type));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const recording = {
+        recorder, stream, chunks: [], startedAt: Date.now(), cancelled: false,
+        fallbackMode: false, fallbackSession: null,
+      };
+      recordingRef.current = recording;
+      recording.fallbackSession = startFallbackRecognition({ standby: true });
+      recorder.ondataavailable = (event) => {
+        if (event.data?.size) recording.chunks.push(event.data);
+      };
+      recorder.onerror = () => {
+        if (recordingRef.current !== recording) return;
+        recording.cancelled = true;
+        recordingRef.current = null;
+        stream.getTracks().forEach((track) => track.stop());
+        if (recording.fallbackSession && recognitionRef.current === recording.fallbackSession) {
+          recording.fallbackSession.fallbackMode = true;
+          recording.fallbackSession.stopRequested = true;
+          try { recording.fallbackSession.recognition.stop(); } catch { /* Ya terminó. */ }
+        } else {
+          setPhase("idle");
+          showNotice("No pude grabar el audio. Revisá los permisos del micrófono.");
+        }
+      };
+      recorder.onstop = () => { void finishRecording(recording); };
+      recorder.start(250);
+      setPhase("listening");
+      recordingTimerRef.current = window.setTimeout(() => stopListening(), 120_000);
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (recordingSetupRef.current === setup) recordingSetupRef.current = null;
+      if (setup.cancelled) return;
+      if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+        showNotice("Necesito permiso para usar el micrófono en esta página segura.");
+        setPhase("idle");
+        return;
+      }
+      if (startFallbackRecognition()) return;
       setPhase("idle");
       showNotice("No pude iniciar el micrófono. Revisá sus permisos.");
     }
   }
 
+  async function finishRecording(recording) {
+    window.clearTimeout(recordingTimerRef.current);
+    recording.stream.getTracks().forEach((track) => track.stop());
+    if (recordingRef.current === recording) recordingRef.current = null;
+    if (recording.cancelled) return;
+    const durationMs = Date.now() - recording.startedAt;
+    const mimeType = recording.recorder.mimeType || recording.chunks[0]?.type || "audio/webm";
+    const extension = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
+    const audio = new Blob(recording.chunks, { type: mimeType });
+    if (!audio.size) {
+      await useRecognitionFallback(recording, "No se grabó audio.");
+      return;
+    }
+    const controller = new AbortController();
+    transcriptionControllerRef.current = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
+    try {
+      const result = await postAudio("/api/transcribe", Object.assign(audio, { name: `recording.${extension}` }), token, durationMs, controller.signal);
+      if (recording.cancelled) return;
+      const question = result.text?.trim();
+      if (!result.success || !question) throw new Error("No pude transcribir el audio.");
+      stopFallbackRecognition(recording, false);
+      setTranscript("");
+      setLastVoiceCommand(question);
+      void submitQuestion(question);
+    } catch (error) {
+      if (recording.cancelled) return;
+      if (error.status === 401 || error.status === 403) {
+        stopFallbackRecognition(recording, false);
+        clearSession("La sesión venció. Ingresá nuevamente el código familiar.");
+      } else {
+        await useRecognitionFallback(recording, error.name === "AbortError"
+          ? "La transcripción tardó demasiado." : (error.message || "No pude transcribir el audio."));
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (transcriptionControllerRef.current === controller) transcriptionControllerRef.current = null;
+    }
+  }
+
+  function stopFallbackRecognition(recording, useFallback) {
+    const session = recording.fallbackSession;
+    if (!session || recognitionRef.current !== session) return;
+    session.fallbackMode = useFallback;
+    session.stopRequested = true;
+    if (!useFallback) {
+      recognitionRef.current = null;
+      try { session.recognition.abort(); } catch { /* Ya terminó. */ }
+    } else {
+      try { session.recognition.stop(); } catch { /* Ya terminó. */ }
+    }
+  }
+
+  async function useRecognitionFallback(recording, reason) {
+    const session = recording.fallbackSession;
+    if (!session || recognitionRef.current !== session || session.error) {
+      stopFallbackRecognition(recording, false);
+      setPhase("idle");
+      showNotice(`${reason} Podés intentarlo otra vez o escribir la consulta.`);
+      return;
+    }
+    recording.fallbackMode = true;
+    session.fallbackMode = true;
+    session.stopRequested = true;
+    setPhase("processing");
+    try { session.recognition.stop(); } catch {
+      recognitionRef.current = null;
+      setPhase("idle");
+      showNotice(`${reason} El reconocimiento alternativo no está disponible.`);
+    }
+  }
+
   function stopListening() {
+    const recording = recordingRef.current;
+    if (recording) {
+      setPhase("processing");
+      try { recording.recorder.stop(); } catch {
+        recording.cancelled = true;
+        recording.stream.getTracks().forEach((track) => track.stop());
+        recordingRef.current = null;
+        void useRecognitionFallback(recording, "No pude finalizar la grabación.");
+      }
+      return;
+    }
     const session = recognitionRef.current;
     if (!session) return;
     // Preservar texto interino que aún no fue confirmado como segmento final
@@ -760,6 +936,23 @@ function App() {
   }
 
   function cancelCurrentAction() {
+    window.clearTimeout(recordingTimerRef.current);
+    if (recordingSetupRef.current) {
+      recordingSetupRef.current.cancelled = true;
+      recordingSetupRef.current = null;
+    }
+    const recording = recordingRef.current;
+    if (recording) {
+      recording.cancelled = true;
+      recordingRef.current = null;
+      recording.stream.getTracks().forEach((track) => track.stop());
+      if (recording.recorder.state !== "inactive") {
+        try { recording.recorder.stop(); } catch { /* Ya se detuvo. */ }
+      }
+      stopFallbackRecognition(recording, false);
+    }
+    transcriptionControllerRef.current?.abort("cancelled-by-user");
+    transcriptionControllerRef.current = null;
     const session = recognitionRef.current;
     if (session) {
       recognitionRef.current = null;
@@ -917,7 +1110,8 @@ function App() {
   const statusText = {
     idle: "Tocá para hablar",
     listening: "Te escucho · tocá al terminar",
-    processing: "Estoy pensando… · tocá para cancelar",
+    processing: recordingRef.current || transcriptionControllerRef.current
+      ? "Transcribiendo… · tocá para cancelar" : "Estoy pensando… · tocá para cancelar",
     speaking: "Te respondo · tocá para interrumpir",
   }[phase];
 
