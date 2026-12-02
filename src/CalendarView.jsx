@@ -76,13 +76,15 @@ export function CalendarView({ token, onUnauthorized }) {
       {!loading && !error && events.length > 0 && (
         <>
           <p className="calendar-count">{events.length} {events.length === 1 ? "evento" : "eventos"} en todo {label}</p>
-          <ul className="calendar-event-list calendar-event-grid">
+          <ul className="calendar-event-list">
             {events.map((event, index) => (
               <li key={event.link || `${event.start}-${event.summary}-${index}`}>
                 <span className="calendar-event-dot" aria-hidden="true">📅</span>
                 <div>
                   <strong>{event.summary}</strong>
                   <small>{eventDate(event, data.timezone)}</small>
+                  {event.location && <small>{event.location}</small>}
+                  {event.description && <p>{event.description}</p>}
                 </div>
               </li>
             ))}
