@@ -15,7 +15,14 @@ import { ExpensesView } from "./ExpensesView.jsx";
 const SESSION_STORAGE_KEY = "family-assistant-session";
 const MEMBER_STORAGE_KEY = "family-assistant-member";
 const CONVERSATION_STORAGE_KEY = "family-assistant-conversation";
+const MORNING_OPTIONS_STORAGE_KEY = "family-assistant-morning-options";
 const REQUEST_TIMEOUT_MS = 55_000;
+const MORNING_SUGGESTIONS = [
+  { label: "Clima de hoy en Saldán", question: "¿Cómo está el clima hoy en Saldán?" },
+  { label: "Pendientes de pagar", question: "¿Qué tengo pendiente de pagar?" },
+  { label: "Tareas pendientes", question: "¿Cuáles son las tareas que tengo pendientes?" },
+  { label: "Leer mails del día", question: "Leé los mails del día" },
+];
 
 const FRIENDLY_ERRORS = {
   "not-allowed": "Necesito permiso para usar el micrófono.",
@@ -39,6 +46,28 @@ function getSpeechRecognition() {
 
 function normalizeQuestion(text) {
   return text.toLocaleLowerCase("es-AR").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
+
+function buenosAiresDateParts(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter((part) => part.type !== "literal").map(({ type, value }) => [type, value]));
+}
+
+function isMorningGreeting(text) {
+  const normalized = normalizeQuestion(text).trim().replace(/[¿?¡!,.;:]/g, " ").replace(/\s+/g, " ");
+  return /^(?:(?:muy )?buen(?:os)? dias|buen dia|buenas(?: tardes)?|hola|que tal|como va)(?: robert(?:ito)?)?(?: (?:buen dia|buenos dias|como estas|como andas|todo bien))?$/.test(normalized);
+}
+
+function isBuenosAiresMorning(date = new Date()) {
+  const hour = Number(buenosAiresDateParts(date).hour);
+  return hour >= 5 && hour < 12;
 }
 
 function isWeatherQuestion(text) {
@@ -164,6 +193,7 @@ function App() {
   const [textCommand, setTextCommand] = useState("");
   const [lastTextCommand, setLastTextCommand] = useState("");
   const [lastVoiceCommand, setLastVoiceCommand] = useState("");
+  const [morningOptionsVisible, setMorningOptionsVisible] = useState(false);
   const [notice, setNotice] = useState("");
   const [authStep, setAuthStep] = useState("passcode");
   const [passcode, setPasscode] = useState("");
@@ -360,6 +390,7 @@ function App() {
     setTextCommand("");
     setLastTextCommand("");
     setLastVoiceCommand("");
+    setMorningOptionsVisible(false);
     setMusicData(null);
     setWeatherData(null);
     setView("assistant");
@@ -593,6 +624,13 @@ function App() {
   }
 
   async function submitQuestion(question) {
+    const dateParts = buenosAiresDateParts();
+    const today = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+    const morningOptionsKey = `${MORNING_OPTIONS_STORAGE_KEY}:${member?.id || "family"}`;
+    const shouldOfferMorningOptions = isBuenosAiresMorning()
+      && isMorningGreeting(question)
+      && localStorage.getItem(morningOptionsKey) !== today;
+    if (!shouldOfferMorningOptions) setMorningOptionsVisible(false);
     setPhase("processing");
     setAnswer("");
     setVoicePending(false);
@@ -636,6 +674,11 @@ function App() {
         musicDataRef.current = result.music;
       }
       if (result.weather) setWeatherData(result.weather);
+
+      if (shouldOfferMorningOptions) {
+        localStorage.setItem(morningOptionsKey, today);
+        setMorningOptionsVisible(true);
+      }
 
       if (isIos) {
         setAnswer(text);
@@ -1014,6 +1057,17 @@ function App() {
     void submitQuestion(question);
   }
 
+  function chooseMorningSuggestion(question) {
+    if (phase !== "idle") return;
+    setNotice("");
+    setTranscript("");
+    setLastTextCommand(question);
+    setLastVoiceCommand("");
+    setTextCommand("");
+    setMorningOptionsVisible(false);
+    void submitQuestion(question);
+  }
+
   function buttonLabel() {
     if (phase === "listening") return "Terminar de hablar";
     if (phase === "processing") return "Cancelar consulta";
@@ -1309,6 +1363,23 @@ function App() {
           </>
         )}
         {weatherData && <WeatherCard weather={weatherData} />}
+        {morningOptionsVisible && phase === "idle" && (
+          <section className="morning-options" aria-label="Consultas sugeridas para esta mañana">
+            <p className="morning-options-title">¿Qué querés consultar?</p>
+            <div className="morning-options-list">
+              {MORNING_SUGGESTIONS.map((suggestion) => (
+                <button
+                  className="morning-option"
+                  type="button"
+                  key={suggestion.question}
+                  onClick={() => chooseMorningSuggestion(suggestion.question)}
+                >
+                  {suggestion.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {musicData && (
           <MusicActionHandler
             music={musicData}
