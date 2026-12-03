@@ -1280,7 +1280,7 @@ function App() {
 
   return (
     <main
-      className={`app-shell home-shell phase-${phase}`}
+      className={`app-shell home-shell phase-${phase} ${view === "assistant" ? "" : "has-panel-view"}`}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
