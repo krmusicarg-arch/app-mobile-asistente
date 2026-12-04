@@ -87,6 +87,21 @@ export async function getJson(path, token, signal) {
   return payload;
 }
 
+export async function taskRequest(taskId, token, action) {
+  const method = action === "delete" ? "DELETE" : "PATCH";
+  const response = await fetch(apiUrl("/api/tasks"), {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ task_id: taskId, ...(method === "PATCH" ? { status: "completed" } : {}) }),
+  });
+  const payload = await readPayload(response);
+  if (!response.ok) throw requestError(response, payload);
+  return payload;
+}
+
 export function getFamilyMessages(token, { offset = 0, limit = 50 } = {}, signal) {
   const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   return getJson(`/api/family-messages?${query}`, token, signal);

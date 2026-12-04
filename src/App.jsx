@@ -4,7 +4,7 @@ import { InstallModal } from "./InstallModal.jsx";
 import { MusicActionHandler } from "./MusicActionHandler.jsx";
 import { WeatherCard } from "./WeatherCard.jsx";
 import { splitSpeechText } from "./speechText.js";
-import { getJson, postAudio, postJson } from "./api.js";
+import { getJson, postAudio, postJson, taskRequest } from "./api.js";
 import { useReadPanel } from "./useReadPanel.js";
 import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
@@ -217,6 +217,7 @@ function App() {
   const [view, setView] = useState("assistant");
   const [menuOpen, setMenuOpen] = useState(false);
   const [taskScope, setTaskScope] = useState("open");
+  const [taskAction, setTaskAction] = useState("");
   const [reminderHours, setReminderHours] = useState(24);
   const [selectedConversationId, setSelectedConversationId] = useState("");
   const musicDataRef = useRef(null);
@@ -464,6 +465,24 @@ function App() {
   function changeTaskScope(nextScope) {
     setTaskScope(nextScope);
     void panel.loadTasks(nextScope);
+  }
+
+  async function handleTaskAction(action, task) {
+    if (action === "delete" && !window.confirm(`¿Eliminar la tarea “${task.description}”?`)) return;
+    setTaskAction(task.id);
+    try {
+      await taskRequest(task.id, token, action);
+      await panel.loadTasks(taskScope);
+      showNotice(action === "delete" ? "Tarea eliminada." : "Tarea finalizada.");
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        clearSession("La sesión venció. Ingresá nuevamente el código familiar.");
+      } else {
+        showNotice(error.message || "No pude actualizar la tarea.");
+      }
+    } finally {
+      setTaskAction("");
+    }
   }
 
   function changeReminderHours(nextHours) {
@@ -1565,6 +1584,8 @@ function App() {
               loading={panel.loading}
               error={panel.error}
               onRefresh={() => panel.loadTasks(taskScope)}
+              onTaskAction={handleTaskAction}
+              taskAction={taskAction}
             />
           )}
           {view === "reminders" && (

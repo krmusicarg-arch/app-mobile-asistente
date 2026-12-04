@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 const TASK_STATUS = {
   pending: "Pendiente",
   in_progress: "En curso",
@@ -206,8 +208,10 @@ export function AgendaView({ agenda, loading, error, onRefresh, onWeather }) {
   );
 }
 
-export function TasksView({ tasks, scope, onScopeChange, loading, error, onRefresh }) {
+export function TasksView({ tasks, scope, onScopeChange, loading, error, onRefresh, onTaskAction, taskAction }) {
   const items = tasks?.tasks || [];
+  const [selectedTaskId, setSelectedTaskId] = useState("");
+  const selectedTask = items.find((task) => task.id === selectedTaskId);
   return (
     <div className="panel">
       <PanelHeader
@@ -235,8 +239,34 @@ export function TasksView({ tasks, scope, onScopeChange, loading, error, onRefre
       <Feedback loading={loading === "tasks"} error={error} empty="No hay tareas para mostrar." hasData={Boolean(tasks)} />
       {tasks && items.length > 0 && (
         <ul className="row-list">
-          {items.map((task) => <TaskRow key={task.id} task={task} />)}
+          {items.map((task) => {
+            const due = task.dueAt ? formatDateTime(task.dueAt) : "";
+            return (
+              <li className={`row task-select-row ${selectedTaskId === task.id ? "is-selected" : ""}`} key={task.id}>
+                <button type="button" className="task-select-button" aria-pressed={selectedTaskId === task.id} onClick={() => setSelectedTaskId((current) => current === task.id ? "" : task.id)}>
+                  <span className="row-main">
+                    <span className="row-title">{task.description}</span>
+                    {(task.assignedToName || due) && <span className="row-meta">{[task.assignedToName ? `Asignada a ${task.assignedToName}` : "", due ? `Vence ${due}` : ""].filter(Boolean).join(" · ")}</span>}
+                  </span>
+                  <span className={`status-chip status-${task.status}`}>{TASK_STATUS[task.status] || task.status}</span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {selectedTask && (
+        <div className="task-actions" aria-label={`Acciones para ${selectedTask.description}`}>
+          <p className="task-actions-title">{selectedTask.description}</p>
+          {selectedTask.status !== "completed" && (
+            <button type="button" onClick={() => onTaskAction("complete", selectedTask)} disabled={Boolean(taskAction)}>
+              {taskAction === selectedTask.id ? "Procesando…" : "Dar por finalizada"}
+            </button>
+          )}
+          <button type="button" className="task-delete-button" onClick={() => onTaskAction("delete", selectedTask)} disabled={Boolean(taskAction)}>
+            Eliminar
+          </button>
+        </div>
       )}
     </div>
   );
