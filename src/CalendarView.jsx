@@ -51,7 +51,6 @@ export function CalendarView({ token, onUnauthorized }) {
 
   function shift(delta) {
     const next = new Date(year, month - 1 + delta, 1);
-    if (next > new Date(now.getFullYear(), now.getMonth(), 1)) return;
     setMonth(next.getMonth() + 1);
     setYear(next.getFullYear());
   }
@@ -68,7 +67,7 @@ export function CalendarView({ token, onUnauthorized }) {
         </div>
         <div className="expense-month-nav">
           <button className="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>‹</button>
-          <button className="icon-btn" aria-label="Mes siguiente" disabled={year === now.getFullYear() && month === now.getMonth() + 1} onClick={() => shift(1)}>›</button>
+          <button className="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>›</button>
         </div>
       </header>
       {error && <p className="panel-error">{error}</p>}
