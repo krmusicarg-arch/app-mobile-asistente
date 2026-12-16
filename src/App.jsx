@@ -103,12 +103,12 @@ function hasExplicitWeatherLocation(text) {
 }
 
 const NAV_ITEMS = [
+  { key: "assistant", label: "Hablar" },
   { key: "autoscan", label: "AutoScan AI" },
   { key: "reminders", label: "Avisos" },
   { key: "calendar", label: "Calendario" },
   { key: "home-weather", label: "Clima de casa" },
   { key: "expenses", label: "Gastos" },
-  { key: "assistant", label: "Hablar" },
   { key: "history", label: "Historial" },
   { key: "messages", label: "Mensajes" },
   { key: "agenda", label: "Mi día" },
