@@ -18,6 +18,7 @@ const SESSION_STORAGE_KEY = "family-assistant-session";
 const MEMBER_STORAGE_KEY = "family-assistant-member";
 const CONVERSATION_STORAGE_KEY = "family-assistant-conversation";
 const MORNING_OPTIONS_STORAGE_KEY = "family-assistant-morning-options";
+const SPEECH_VOICE_STORAGE_KEY = "family-assistant-speech-voice";
 const REQUEST_TIMEOUT_MS = 55_000;
 const MORNING_SUGGESTIONS = [
   { label: "Clima de hoy en Saldán", question: "¿Cómo está el clima hoy en Saldán?" },
@@ -42,6 +43,10 @@ function storedJson(key) {
   } catch {
     return null;
   }
+}
+
+function speechVoiceId(voice) {
+  return voice.voiceURI || `${voice.name}::${voice.lang}`;
 }
 
 function getSpeechRecognition() {
@@ -216,6 +221,10 @@ function App() {
   const [homeWeatherRefresh, setHomeWeatherRefresh] = useState(0);
   const [view, setView] = useState("assistant");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [speechVoices, setSpeechVoices] = useState([]);
+  const [selectedSpeechVoice, setSelectedSpeechVoice] = useState(
+    () => localStorage.getItem(SPEECH_VOICE_STORAGE_KEY) || "auto",
+  );
   const [taskScope, setTaskScope] = useState("open");
   const [taskAction, setTaskAction] = useState("");
   const [reminderHours, setReminderHours] = useState(24);
@@ -254,6 +263,23 @@ function App() {
   });
 
   const hasSession = Boolean(token && member?.id);
+
+  useEffect(() => {
+    const synthesis = window.speechSynthesis;
+    if (!synthesis) return undefined;
+
+    const updateVoices = () => {
+      setSpeechVoices(
+        synthesis.getVoices()
+          .filter((voice) => voice.lang.toLowerCase().startsWith("es"))
+          .sort((a, b) => a.name.localeCompare(b.name, "es")),
+      );
+    };
+
+    updateVoices();
+    synthesis.addEventListener("voiceschanged", updateVoices);
+    return () => synthesis.removeEventListener("voiceschanged", updateVoices);
+  }, []);
 
   useEffect(() => {
     if (!hasSession) return;
@@ -576,6 +602,10 @@ function App() {
 
   function getSpanishVoice() {
     const voices = window.speechSynthesis.getVoices();
+    if (selectedSpeechVoice !== "auto") {
+      const selectedVoice = voices.find((voice) => speechVoiceId(voice) === selectedSpeechVoice);
+      if (selectedVoice) return selectedVoice;
+    }
     const priorities = ["es-ar", "es-mx", "es-us", "es-es"];
     for (const language of priorities) {
       const matches = voices.filter((voice) => voice.lang.toLowerCase() === language);
@@ -583,6 +613,16 @@ function App() {
     }
     const spanishVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith("es"));
     return spanishVoices.find((voice) => voice.localService) || spanishVoices[0] || null;
+  }
+
+  function changeSpeechVoice(voiceId) {
+    setSelectedSpeechVoice(voiceId);
+    try {
+      if (voiceId === "auto") localStorage.removeItem(SPEECH_VOICE_STORAGE_KEY);
+      else localStorage.setItem(SPEECH_VOICE_STORAGE_KEY, voiceId);
+    } catch {
+      showNotice("No pude guardar la voz elegida en este dispositivo.");
+    }
   }
 
   function speak(text, { triggeredByTap = false } = {}) {
@@ -1372,6 +1412,22 @@ function App() {
               <span className="menu-item-icon" aria-hidden="true">↔</span>
               <span className="menu-item-label">Cambiar integrante</span>
             </button>
+            <div className="menu-divider" />
+            <label className="voice-setting">
+              <span>Voz de respuesta</span>
+              <select
+                aria-label="Voz de respuesta"
+                value={selectedSpeechVoice}
+                onChange={(event) => changeSpeechVoice(event.target.value)}
+              >
+                <option value="auto">Automática (Argentina preferida)</option>
+                {speechVoices.map((voice) => (
+                  <option key={speechVoiceId(voice)} value={speechVoiceId(voice)}>
+                    {voice.name} · {voice.lang}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="menu-divider" />
             <div className="menu-items">
               {NAV_ITEMS.map((item) => (
