@@ -1364,6 +1364,15 @@ function App() {
           />
           <nav id="app-menu" className="app-menu" aria-label="Menú principal">
             <p className="menu-kicker">TU ESPACIO</p>
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => void switchMember()}
+            >
+              <span className="menu-item-icon" aria-hidden="true">↔</span>
+              <span className="menu-item-label">Cambiar integrante</span>
+            </button>
+            <div className="menu-divider" />
             <div className="menu-items">
               {NAV_ITEMS.map((item) => (
                 <button
@@ -1379,15 +1388,6 @@ function App() {
                 </button>
               ))}
             </div>
-            <div className="menu-divider" />
-            <button
-              type="button"
-              className="menu-item"
-              onClick={() => void switchMember()}
-            >
-              <span className="menu-item-icon" aria-hidden="true">↔</span>
-              <span className="menu-item-label">Cambiar integrante</span>
-            </button>
             {!installed && (
               <>
                 <div className="menu-divider" />

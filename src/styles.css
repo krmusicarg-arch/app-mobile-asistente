@@ -1345,6 +1345,12 @@ h1 {
   top: calc(max(24px, env(safe-area-inset-top)) + 52px);
   right: max(16px, calc((100vw - 560px) / 2));
   width: min(292px, calc(100vw - 32px));
+  max-height: calc(100vh - 100px);
+  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(216, 255, 114, 0.25) transparent;
+  scrollbar-width: thin;
   padding: 15px;
   border: 1px solid rgba(243, 245, 239, 0.12);
   border-radius: 22px;
