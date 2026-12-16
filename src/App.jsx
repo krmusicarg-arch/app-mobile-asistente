@@ -103,17 +103,17 @@ function hasExplicitWeatherLocation(text) {
 }
 
 const NAV_ITEMS = [
-  { key: "assistant", label: "Hablar" },
+  { key: "autoscan", label: "AutoScan AI" },
+  { key: "reminders", label: "Avisos" },
+  { key: "calendar", label: "Calendario" },
   { key: "home-weather", label: "Clima de casa" },
   { key: "expenses", label: "Gastos" },
-  { key: "calendar", label: "Calendario" },
-  { key: "help", label: "Ayuda memoria" },
+  { key: "assistant", label: "Hablar" },
+  { key: "history", label: "Historial" },
+  { key: "messages", label: "Mensajes" },
   { key: "agenda", label: "Mi día" },
   { key: "tasks", label: "Tareas" },
-  { key: "reminders", label: "Avisos" },
-  { key: "messages", label: "Mensajes" },
-  { key: "history", label: "Historial" },
-  { key: "autoscan", label: "AutoScan AI" },
+  { key: "help", label: "Ayuda memoria" },
 ];
 
 function NavIcon({ name }) {
