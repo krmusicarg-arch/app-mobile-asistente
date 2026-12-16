@@ -383,14 +383,14 @@ function App() {
     });
   }
 
-  function clearSession(message = "") {
+  function clearSession(message = "", { preservePasscode = false } = {}) {
     localStorage.removeItem(SESSION_STORAGE_KEY);
     localStorage.removeItem(MEMBER_STORAGE_KEY);
     localStorage.removeItem(CONVERSATION_STORAGE_KEY);
     setToken("");
     setMember(null);
     setConversationId("");
-    setPasscode("");
+    if (!preservePasscode) setPasscode("");
     setMembers([]);
     setSelectedMemberId("");
     setAuthStep("passcode");
@@ -509,7 +509,7 @@ function App() {
   }
 
   async function loadMembers(event) {
-    event.preventDefault();
+    event?.preventDefault();
     setNotice("");
     try {
       const result = await postJson("/api/mobile/session", { passcode });
@@ -546,7 +546,6 @@ function App() {
       setToken(result.token);
       setMember(result.member);
       setConversationId("");
-      setPasscode("");
       setAuthStep("passcode");
     } catch (error) {
       showNotice(error instanceof TypeError
@@ -557,6 +556,12 @@ function App() {
         setMembers([]);
       }
     }
+  }
+
+  async function switchMember() {
+    setMenuOpen(false);
+    clearSession("", { preservePasscode: true });
+    await loadMembers();
   }
 
   function endSpeech() {
@@ -1374,6 +1379,15 @@ function App() {
                 </button>
               ))}
             </div>
+            <div className="menu-divider" />
+            <button
+              type="button"
+              className="menu-item"
+              onClick={() => void switchMember()}
+            >
+              <span className="menu-item-icon" aria-hidden="true">↔</span>
+              <span className="menu-item-label">Cambiar integrante</span>
+            </button>
             {!installed && (
               <>
                 <div className="menu-divider" />
