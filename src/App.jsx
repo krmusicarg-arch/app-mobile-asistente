@@ -670,12 +670,90 @@ function App() {
     geminiSpeechRef.current = { controller: null, audio: null, url: null };
   }
 
+  function speakLong(text, spokenText, options) {
+    const chunks = splitSpeechText(spokenText, 1200);
+    const controller = new AbortController();
+    const runId = ++speechRunRef.current;
+    const audio = new Audio();
+    geminiSpeechRef.current = { controller, audio, url: null };
+    setAnswer(text);
+    setPhase("speaking");
+    setVoicePending(false);
+    setVoiceStatus({ voice: "preparando" });
+    let index = 0;
+    const fetchPart = async (part) => {
+      try {
+        const response = await fetch(apiUrl("/api/tts"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ text: chunks[part] }),
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.headers.get("content-type")?.includes("audio/")) {
+          const detail = await response.json().catch(() => null);
+          return { reason: Object.hasOwn(VOICE_REASONS, detail?.reason) ? detail.reason : "unavailable" };
+        }
+        return { blob: await response.blob() };
+      } catch {
+        return { reason: "network" };
+      }
+    };
+    let nextPart = fetchPart(0);
+    const fallback = (reason) => {
+      if (speechRunRef.current !== runId) return;
+      const remaining = chunks.slice(index).join(" ");
+      stopGeminiSpeech();
+      setVoiceStatus({ voice: "dispositivo", reason });
+      browserSpeak(remaining || text, { ...options, displayText: text });
+    };
+    const playPart = async () => {
+      if (speechRunRef.current !== runId) return;
+      if (index >= chunks.length) {
+        stopGeminiSpeech();
+        setPhase("idle");
+        setVoicePending(false);
+        if (!musicDataRef.current) setAnswer("");
+        return;
+      }
+      setVoiceStatus({ voice: "preparando" });
+      try {
+        const { blob, reason } = await nextPart;
+        if (speechRunRef.current !== runId) return;
+        if (!blob) { fallback(reason); return; }
+        if (index + 1 < chunks.length) nextPart = fetchPart(index + 1);
+        const current = geminiSpeechRef.current;
+        if (current.url) URL.revokeObjectURL(current.url);
+        const url = URL.createObjectURL(blob);
+        current.url = url;
+        audio.src = url;
+        audio.onended = () => { index += 1; void playPart(); };
+        audio.onerror = () => fallback("playback");
+        try {
+          await audio.play();
+          setVoicePending(false);
+          setVoiceStatus({ voice: "Gemini" });
+        } catch (error) {
+          if (error.name !== "NotAllowedError") { fallback("playback"); return; }
+          setVoicePending(true);
+          setVoiceStatus({ voice: "Gemini", waiting: true });
+        }
+      } catch {
+        if (!controller.signal.aborted) fallback("network");
+      }
+    };
+    void playPart();
+  }
+
   function speak(text, options = {}) {
     stopGeminiSpeech();
     window.speechSynthesis?.cancel();
     const runId = ++speechRunRef.current;
     const spokenText = normalizeSpeechText(text);
-    if (!token || !spokenText || spokenText.length > 1800) {
+    if (token && spokenText.length > 1800) {
+      speakLong(text, spokenText, options);
+      return;
+    }
+    if (!token || !spokenText) {
       setVoiceStatus({ voice: "dispositivo", reason: spokenText.length > 1800 ? "too_long" : "configuration" });
       browserSpeak(text, options);
       return;
@@ -736,7 +814,7 @@ function App() {
     })();
   }
 
-  function browserSpeak(text, { triggeredByTap = false } = {}) {
+  function browserSpeak(text, { triggeredByTap = false, displayText = text } = {}) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setPhase("idle");
       showNotice("La voz no está disponible en este dispositivo.");
@@ -747,7 +825,7 @@ function App() {
     window.speechSynthesis.cancel();
     const runId = ++speechRunRef.current;
     setVoicePending(false);
-    setAnswer(text);
+    setAnswer(displayText);
     setPhase("speaking");
 
     const finishSpeech = () => {
