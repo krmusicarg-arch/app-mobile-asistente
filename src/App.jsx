@@ -3,8 +3,8 @@ import { usePwaInstall } from "./usePwaInstall.js";
 import { InstallModal } from "./InstallModal.jsx";
 import { MusicActionHandler } from "./MusicActionHandler.jsx";
 import { WeatherCard } from "./WeatherCard.jsx";
-import { splitSpeechText } from "./speechText.js";
-import { getJson, postAudio, postJson, taskRequest } from "./api.js";
+import { normalizeSpeechText, splitSpeechText } from "./speechText.js";
+import { apiUrl, getJson, postAudio, postJson, taskRequest } from "./api.js";
 import { useReadPanel } from "./useReadPanel.js";
 import { useFamilyMessages } from "./useFamilyMessages.js";
 import { FamilyMessagesView } from "./FamilyMessagesView.jsx";
@@ -247,6 +247,8 @@ function App() {
   const requestControllerRef = useRef(null);
   const messageRequestRef = useRef(null);
   const speechRunRef = useRef(0);
+  const geminiSpeechRef = useRef({ controller: null, audio: null, url: null });
+  const lastSpeechAudioRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const touchStartRef = useRef(null);
   const swipeReturnViewRef = useRef("assistant");
@@ -368,6 +370,8 @@ function App() {
     }
     transcriptionControllerRef.current?.abort("unmount");
     requestControllerRef.current?.controller.abort("unmount");
+    speechRunRef.current += 1;
+    stopGeminiSpeech();
     window.speechSynthesis?.cancel();
   }, []);
 
@@ -599,6 +603,7 @@ function App() {
 
   function endSpeech() {
     speechRunRef.current += 1;
+    stopGeminiSpeech();
     window.speechSynthesis?.cancel();
     setVoicePending(false);
     setPhase("idle");
@@ -616,7 +621,11 @@ function App() {
     const priorities = ["es-ar", "es-mx", "es-us", "es-es"];
     for (const language of priorities) {
       const matches = voices.filter((voice) => voice.lang.toLowerCase() === language);
-      if (matches.length) return matches.find((voice) => voice.localService) || matches[0];
+      if (matches.length) {
+        const quality = (voice) => (/natural|neural|enhanced|premium|google/i.test(voice.name) ? 2 : 0)
+          + (voice.localService ? 1 : 0);
+        return [...matches].sort((a, b) => quality(b) - quality(a))[0];
+      }
     }
     const spanishVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith("es"));
     return spanishVoices.find((voice) => voice.localService) || spanishVoices[0] || null;
@@ -632,14 +641,83 @@ function App() {
     }
   }
 
-  function speak(text, { triggeredByTap = false } = {}) {
+  function stopGeminiSpeech() {
+    const current = geminiSpeechRef.current;
+    current.controller?.abort();
+    if (current.audio) {
+      current.audio.onended = null;
+      current.audio.onerror = null;
+      current.audio.pause();
+    }
+    if (current.url) URL.revokeObjectURL(current.url);
+    geminiSpeechRef.current = { controller: null, audio: null, url: null };
+  }
+
+  function speak(text, options = {}) {
+    stopGeminiSpeech();
+    window.speechSynthesis?.cancel();
+    const runId = ++speechRunRef.current;
+    const spokenText = normalizeSpeechText(text);
+    if (!token || !spokenText || spokenText.length > 1800) {
+      browserSpeak(text, options);
+      return;
+    }
+    const controller = new AbortController();
+    geminiSpeechRef.current.controller = controller;
+    setVoicePending(false);
+    setAnswer(text);
+    setPhase("speaking");
+    const fallback = () => {
+      if (speechRunRef.current !== runId) return;
+      stopGeminiSpeech();
+      browserSpeak(text, options);
+    };
+    void (async () => {
+      try {
+        let blob = lastSpeechAudioRef.current?.text === spokenText ? lastSpeechAudioRef.current.blob : null;
+        if (!blob) {
+          const response = await fetch(apiUrl("/api/tts"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ text: spokenText }),
+            signal: controller.signal,
+          });
+          if (!response.ok || !response.headers.get("content-type")?.includes("audio/")) throw new Error("TTS unavailable");
+          blob = await response.blob();
+        }
+        if (speechRunRef.current !== runId) return;
+        lastSpeechAudioRef.current = { text: spokenText, blob };
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        geminiSpeechRef.current = { controller, audio, url };
+        audio.onended = () => {
+          if (speechRunRef.current !== runId) return;
+          stopGeminiSpeech();
+          setPhase("idle");
+          if (!musicDataRef.current) setAnswer("");
+        };
+        audio.onerror = fallback;
+        try {
+          await audio.play();
+          setVoicePending(false);
+        } catch (error) {
+          if (error.name !== "NotAllowedError") throw error;
+          setVoicePending(true);
+        }
+      } catch {
+        if (!controller.signal.aborted) fallback();
+      }
+    })();
+  }
+
+  function browserSpeak(text, { triggeredByTap = false } = {}) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       setPhase("idle");
       showNotice("La voz no está disponible en este dispositivo.");
       return;
     }
 
-    const chunks = splitSpeechText(text);
+    const chunks = splitSpeechText(text, 150);
     window.speechSynthesis.cancel();
     const runId = ++speechRunRef.current;
     setVoicePending(false);
@@ -660,10 +738,13 @@ function App() {
       }
       const utterance = new SpeechSynthesisUtterance(chunks[index]);
       utterance.lang = voice?.lang || "es-AR";
-      utterance.rate = 1;
-      utterance.pitch = 1;
+      utterance.rate = 0.94;
+      utterance.pitch = 1.04;
       if (voice) utterance.voice = voice;
-      utterance.onend = () => speakChunk(index + 1, voice);
+      utterance.onend = () => {
+        if (index + 1 >= chunks.length) finishSpeech();
+        else window.setTimeout(() => speakChunk(index + 1, voice), 140);
+      };
       utterance.onerror = (event) => {
         if (speechRunRef.current !== runId) return;
         finishSpeech();
@@ -680,8 +761,8 @@ function App() {
       chunks.forEach((chunk, index) => {
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = voice?.lang || "es-AR";
-        utterance.rate = 1;
-        utterance.pitch = 1;
+        utterance.rate = 0.94;
+        utterance.pitch = 1.04;
         if (voice) utterance.voice = voice;
         if (index === chunks.length - 1) utterance.onend = finishSpeech;
         utterance.onerror = (event) => {
@@ -1201,6 +1282,8 @@ function App() {
       if (requestControllerRef.current === request) requestControllerRef.current = null;
     }
 
+    speechRunRef.current += 1;
+    stopGeminiSpeech();
     window.speechSynthesis?.cancel();
     setTranscript("");
     setAnswer("");
@@ -1224,6 +1307,14 @@ function App() {
 
   function playAnswer() {
     if (!answer || !voicePending) return;
+    const audio = geminiSpeechRef.current.audio;
+    if (audio) {
+      void audio.play().then(() => setVoicePending(false)).catch(() => {
+        stopGeminiSpeech();
+        browserSpeak(answer, { triggeredByTap: true });
+      });
+      return;
+    }
     speak(answer, { triggeredByTap: true });
   }
 
@@ -1556,7 +1647,7 @@ function App() {
         {(answer || lastAnswer) && (
           <>
             <p className="answer-text" aria-live="polite">{answer || lastAnswer}</p>
-            {isIos && voicePending ? (
+            {voicePending ? (
               <button className="answer-speak-btn" type="button" onClick={playAnswer}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M11 5 6 9H3v6h3l5 4V5Z" />
