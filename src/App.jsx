@@ -20,6 +20,22 @@ const CONVERSATION_STORAGE_KEY = "family-assistant-conversation";
 const MORNING_OPTIONS_STORAGE_KEY = "family-assistant-morning-options";
 const SPEECH_VOICE_STORAGE_KEY = "family-assistant-speech-voice";
 const REQUEST_TIMEOUT_MS = 55_000;
+const VOICE_REASONS = {
+  local_limit: "Se alcanzó el límite diario de Robertito.",
+  provider_quota: "Google indicó un límite de cuota o de solicitudes.",
+  provider_auth: "Google rechazó la autorización.",
+  model_unavailable: "El modelo de voz no está disponible.",
+  provider_request: "Google rechazó la solicitud de audio.",
+  provider_error: "Google devolvió un error.",
+  configuration: "Falta configurar Gemini TTS.",
+  timeout: "Gemini tardó demasiado en responder.",
+  connection: "Falló la conexión del backend con Gemini.",
+  invalid_audio: "Gemini no devolvió audio válido.",
+  network: "No se pudo conectar con el backend.",
+  playback: "El dispositivo no pudo reproducir el audio.",
+  unavailable: "El servicio de voz no está disponible.",
+  too_long: "La respuesta supera el límite de voz de Gemini.",
+};
 const MORNING_SUGGESTIONS = [
   { label: "Clima de hoy en Saldán", question: "¿Cómo está el clima hoy en Saldán?" },
   { label: "Pendientes de pagar", question: "¿Qué tengo pendiente de pagar?" },
@@ -210,6 +226,7 @@ function App() {
   const [answer, setAnswer] = useState("");
   const [lastAnswer, setLastAnswer] = useState("");
   const [voicePending, setVoicePending] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState(null);
   const [transcript, setTranscript] = useState("");
   const [textCommand, setTextCommand] = useState("");
   const [lastTextCommand, setLastTextCommand] = useState("");
@@ -659,17 +676,20 @@ function App() {
     const runId = ++speechRunRef.current;
     const spokenText = normalizeSpeechText(text);
     if (!token || !spokenText || spokenText.length > 1800) {
+      setVoiceStatus({ voice: "dispositivo", reason: spokenText.length > 1800 ? "too_long" : "configuration" });
       browserSpeak(text, options);
       return;
     }
     const controller = new AbortController();
     geminiSpeechRef.current.controller = controller;
     setVoicePending(false);
+    setVoiceStatus({ voice: "preparando" });
     setAnswer(text);
     setPhase("speaking");
-    const fallback = () => {
+    const fallback = (reason = "unavailable") => {
       if (speechRunRef.current !== runId) return;
       stopGeminiSpeech();
+      setVoiceStatus({ voice: "dispositivo", reason });
       browserSpeak(text, options);
     };
     void (async () => {
@@ -682,7 +702,11 @@ function App() {
             body: JSON.stringify({ text: spokenText }),
             signal: controller.signal,
           });
-          if (!response.ok || !response.headers.get("content-type")?.includes("audio/")) throw new Error("TTS unavailable");
+          if (!response.ok || !response.headers.get("content-type")?.includes("audio/")) {
+            const detail = await response.json().catch(() => null);
+            fallback(Object.hasOwn(VOICE_REASONS, detail?.reason) ? detail.reason : "unavailable");
+            return;
+          }
           blob = await response.blob();
         }
         if (speechRunRef.current !== runId) return;
@@ -696,16 +720,18 @@ function App() {
           setPhase("idle");
           if (!musicDataRef.current) setAnswer("");
         };
-        audio.onerror = fallback;
+        audio.onerror = () => fallback("playback");
         try {
           await audio.play();
           setVoicePending(false);
+          setVoiceStatus({ voice: "Gemini" });
         } catch (error) {
-          if (error.name !== "NotAllowedError") throw error;
+          if (error.name !== "NotAllowedError") { fallback("playback"); return; }
           setVoicePending(true);
+          setVoiceStatus({ voice: "Gemini", waiting: true });
         }
       } catch {
-        if (!controller.signal.aborted) fallback();
+        if (!controller.signal.aborted) fallback("network");
       }
     })();
   }
@@ -1309,8 +1335,12 @@ function App() {
     if (!answer || !voicePending) return;
     const audio = geminiSpeechRef.current.audio;
     if (audio) {
-      void audio.play().then(() => setVoicePending(false)).catch(() => {
+      void audio.play().then(() => {
+        setVoicePending(false);
+        setVoiceStatus({ voice: "Gemini" });
+      }).catch(() => {
         stopGeminiSpeech();
+        setVoiceStatus({ voice: "dispositivo", reason: "playback" });
         browserSpeak(answer, { triggeredByTap: true });
       });
       return;
@@ -1666,6 +1696,13 @@ function App() {
               </button>
             )}
           </>
+        )}
+        {voiceStatus && (
+          <p className="voice-diagnostic" role="status">
+            {voiceStatus.voice === "preparando" ? "Preparando voz Gemini…"
+              : voiceStatus.voice === "Gemini" ? `Voz Gemini${voiceStatus.waiting ? " · tocá para escuchar" : ""}`
+              : `Voz del dispositivo · ${VOICE_REASONS[voiceStatus.reason] || VOICE_REASONS.unavailable}`}
+          </p>
         )}
         {weatherData && <WeatherCard weather={weatherData} />}
         {morningOptionsVisible && phase === "idle" && (
